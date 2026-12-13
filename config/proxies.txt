@@ -1,0 +1,4 @@
+# Formato: ip:puerto:usuario:contraseña  o  ip:puerto
+# Ejemplo:
+# 123.45.67.89:8080:usuario:contraseña
+# 98.76.54.32:3128
