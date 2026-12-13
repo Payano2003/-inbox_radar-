@@ -35,6 +35,7 @@ dist/
 config/hibp_api_key.txt
 
 # --- Ajustes y marcas locales del usuario ---
+debug/
 config/preferencias.json
 portable.txt
 
