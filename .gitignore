@@ -1,0 +1,65 @@
+# =============================================================================
+# Inbox Radar - .gitignore
+# =============================================================================
+
+# --- Entornos virtuales de Python ---
+venv/
+.venv/
+env/
+.env
+env/
+ENV/
+
+# --- Archivos compilados de Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+*.egg
+
+# --- Instalador PyInstaller ---
+build/
+dist/
+*.spec
+*.exe
+
+# --- Base de datos local (no subir historial de usuarios) ---
+historial.db
+*.db
+*.sqlite
+*.sqlite3
+
+# --- Salidas generadas por el programa ---
+output/
+reporte_general.csv
+filtrados_vip.csv
+
+# --- Archivos temporales y logs ---
+*.log
+logs/
+temp/
+tmp/
+*.tmp
+
+# --- Sistemas operativos ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+
+# --- IDE / Editores ---
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# --- pip y requirements generados automáticamente ---
+pip-log.txt
+pip-delete-this-directory.txt
+
+# =============================================================================
+# Fin del .gitignore
+# =============================================================================
