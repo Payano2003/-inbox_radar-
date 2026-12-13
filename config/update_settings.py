@@ -3,7 +3,7 @@
 # El repositorio tiene que ser público para que el .exe pueda consultar las Releases.
 
 GITHUB_USER = "Payano2003"
-GITHUB_REPO = "inbox_radar"
+GITHUB_REPO = "-inbox_radar-"
 
 LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_USER}/{GITHUB_REPO}/releases/latest"
 

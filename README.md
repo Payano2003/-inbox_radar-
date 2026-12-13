@@ -111,7 +111,7 @@ Edita config/proxies.txt. Formato:
 ### 4. Autoactualizacion (config/update_settings.py)
 ```python
 GITHUB_USER = "Payano2003"
-GITHUB_REPO = "inbox_radar"
+GITHUB_REPO = "-inbox_radar-"
 AUTO_UPDATE = True
 ```
 El repositorio debe ser publico: el .exe consulta la API publica de GitHub sin credenciales.
