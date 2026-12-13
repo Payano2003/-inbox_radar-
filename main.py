@@ -1,205 +1,179 @@
+"""
+Inbox Radar: punto de entrada.
+
+    inbox_radar.exe                abre la ventana (y la primera vez ofrece instalar)
+    inbox_radar.exe --consola      analiza input/correos.txt sin ventana y exporta a output/
+    inbox_radar.exe --desinstalar  desinstala (lo usa "Aplicaciones instaladas" de Windows)
+"""
+import argparse
 import asyncio
-import csv
+import ctypes
 import logging
 import sys
 
-from config.settings import (
-    INPUT_FILE, DB_PATH, OUTPUT_DIR, REPORT_CSV, VIP_CSV,
-    SEMAPHORE_LIMIT, PROXIES_FILE, LOG_FILE, IS_FROZEN, VALIDATE_MX
-)
-from config.update_settings import AUTO_UPDATE
-from core.database import DatabaseManager
-from core.cleaner import limpiar_lista, filtrar_por_mx
-from core.http_engine import HttpEngine
-from core.updater import check_for_updates, perform_update, get_local_version
-from platforms.gravatar_check import GravatarCheck
-
-# Configuración de logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-        logging.FileHandler(LOG_FILE, encoding="utf-8"),
-    ],
-)
-logger = logging.getLogger("inbox_radar")
-
-# Lista de plataformas a verificar.
-#
-# Desactivadas: amazon_check, facebook_check, tiktok_check, shein_check,
-# temu_check y alibaba_check. Hacen un GET a la página de login y buscan
-# frases en el HTML, pero esas páginas se generan con JavaScript y no dicen
-# si una cuenta existe: daban resultados falsos (p. ej. Alibaba marcaba
-# "Confirmado" cualquier correo, también usuario1@example.com) que además
-# quedaban guardados para siempre como estado final en historial.db.
-# No las vuelvas a añadir sin comprobar antes que distinguen una cuenta que
-# existe de una que no.
-PLATAFORMAS = [
-    GravatarCheck(),
-]
+from config.settings import IS_FROZEN, LOG_FILE, INPUT_FILE, REPORT_CSV, VIP_CSV, DB_PATH
 
 
-PLANTILLA_CORREOS = """# Escribe un correo por linea. Las lineas que empiezan por # se ignoran.
-# usuario@example.com
-"""
-
-PLANTILLA_PROXIES = """# Formato: ip:puerto:usuario:contrasena  o  ip:puerto
-# 123.45.67.89:8080:usuario:contrasena
-# 98.76.54.32:3128
-"""
-
-
-def preparar_carpetas() -> bool:
-    """
-    Crea config/, input/ y output/ junto al programa y las plantillas que
-    falten. Devuelve True si se acaba de crear correos.txt (primer arranque).
-    """
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    PROXIES_FILE.parent.mkdir(parents=True, exist_ok=True)
-    if not PROXIES_FILE.exists():
-        PROXIES_FILE.write_text(PLANTILLA_PROXIES, encoding="utf-8")
-
-    INPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
-    if not INPUT_FILE.exists():
-        INPUT_FILE.write_text(PLANTILLA_CORREOS, encoding="utf-8")
-        return True
-    return False
+def configurar_logging(consola: bool):
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    manejadores = [logging.FileHandler(LOG_FILE, encoding="utf-8")]
+    if consola and sys.stdout:  # en la versión con ventana no hay stdout
+        manejadores.append(logging.StreamHandler(sys.stdout))
+    logging.basicConfig(level=logging.INFO, handlers=manejadores,
+                        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 
 
-async def check_updates_at_startup():
-    """Verifica si hay una nueva versión disponible al iniciar el programa."""
-    if not AUTO_UPDATE:
-        return False
+# ---------------------------------------------------------------- modo consola
+async def ejecutar_consola() -> int:
+    from core import analizador
+    from core.database import DatabaseManager
+    from core.preferencias import Preferencias
 
-    logger.info("Versión actual: %s", get_local_version())
-    logger.info("Buscando actualizaciones...")
+    log = logging.getLogger("inbox_radar")
+    if analizador.preparar_carpetas():
+        log.info("Primer arranque: escribe los correos en %s y vuelve a ejecutar.", INPUT_FILE)
+        return 0
 
-    remote_info = await check_for_updates()
-    if remote_info:
-        remote_version = remote_info.get("version", "desconocida")
-        logger.info("Nueva versión disponible: %s", remote_version)
-        logger.info("Descargando actualización...")
+    prefs = Preferencias.cargar()
+    lineas = analizador.leer_lineas(INPUT_FILE.read_text(encoding="utf-8"))
+    prep = await analizador.preparar_correos(lineas, prefs.validar_mx)
+    if prep.descartados_formato:
+        log.info("Descartadas %d línea(s) duplicadas o no válidas.", prep.descartados_formato)
+    if prep.sin_mx:
+        log.info("Descartados %d correo(s) cuyo dominio no recibe correo.", len(prep.sin_mx))
+    if not prep.correos:
+        log.warning("No hay correos válidos para procesar.")
+        return 1
 
-        success = await perform_update(remote_info)
-        if success:
-            logger.info(
-                "Actualización verificada. El programa se cerrará y se reiniciará automáticamente."
-            )
-            return True  # Señal para salir y dejar que el script .bat relance el programa
-        else:
-            logger.warning(
-                "No se pudo descargar la actualización. Continuando con la versión actual..."
-            )
-    else:
-        logger.info("No hay actualizaciones disponibles.")
+    plataformas = analizador.crear_plataformas(prefs)
+    activas, omitidas = analizador.separar_activas(plataformas, prefs)
+    for nombre, motivo in omitidas:
+        log.warning("%s omitida: %s", nombre, motivo)
+    if not activas:
+        log.warning("No hay ninguna plataforma disponible.")
+        return 1
 
-    return False
-
-
-async def verificar_email(email, db, http_engine, semaphore):
-    """Verifica un email en las plataformas que aún no tienen resultado final."""
-    async with semaphore:
-        pendientes = [p for p in PLATAFORMAS if not db.email_ya_analizado(email, p.nombre)]
-        if not pendientes:
-            logger.debug("Saltando %s (ya analizado en todas las plataformas)", email)
-            return
-
-        resultados = await asyncio.gather(
-            *(p.check(email, http_engine) for p in pendientes), return_exceptions=True
-        )
-        for plataforma, resultado in zip(pendientes, resultados):
-            if isinstance(resultado, BaseException):
-                logger.error("Excepción verificando %s en %s", email, plataforma.nombre,
-                             exc_info=resultado)
-                resultado = plataforma.resultado(email, "Pendiente", f"Excepción: {resultado}")
-            db.guardar_resultado(
-                email, resultado["plataforma"], resultado["estado"], resultado["detalle"]
-            )
-            logger.info("%s | %s | %s | %s", email, resultado["plataforma"],
-                        resultado["estado"], resultado["detalle"])
-
-
-CAMPOS_CSV = ["email", "plataforma", "estado", "detalle", "fecha_analisis", "vip"]
-
-
-def exportar_csv(ruta, filas):
-    with open(ruta, 'w', newline='', encoding='utf-8-sig') as f:
-        writer = csv.DictWriter(f, fieldnames=CAMPOS_CSV)
-        writer.writeheader()
-        writer.writerows(filas)
-
-
-async def main():
-    # 1. Verificar actualizaciones automáticas al iniciar
-    if await check_updates_at_startup():
-        return "actualizando"
-
-    # 2. Crear carpetas y plantillas junto al programa
-    if preparar_carpetas():
-        logger.info("Primer arranque: se ha creado %s", INPUT_FILE)
-        logger.info("Escribe en él los correos a analizar (uno por línea) y vuelve a ejecutar.")
-        return None
-
-    # 3. Leer, limpiar y validar correos de entrada
-    with open(INPUT_FILE, 'r', encoding='utf-8') as f:
-        lineas = [l.strip() for l in f if l.strip() and not l.lstrip().startswith("#")]
-
-    correos = limpiar_lista(lineas)
-    if len(correos) < len(lineas):
-        logger.info("Descartadas %d línea(s) duplicadas o con formato no válido.",
-                    len(lineas) - len(correos))
-
-    if correos and VALIDATE_MX:
-        correos, sin_mx = await filtrar_por_mx(correos)
-        if sin_mx:
-            logger.info("Descartados %d correo(s) cuyo dominio no recibe correo: %s",
-                        len(sin_mx), ", ".join(sin_mx[:5]) + (" ..." if len(sin_mx) > 5 else ""))
-
-    if not correos:
-        logger.warning("No hay correos válidos para procesar.")
-        return None
-
-    logger.info("Procesando %d correo(s) en %d plataforma(s)...", len(correos), len(PLATAFORMAS))
-
-    # 4. Verificar
+    log.info("Procesando %d correo(s) en %d plataforma(s)...", len(prep.correos), len(activas))
     db = DatabaseManager(DB_PATH)
-    async with HttpEngine() as http_engine:
-        semaphore = asyncio.Semaphore(SEMAPHORE_LIMIT)
-        await asyncio.gather(*(verificar_email(e, db, http_engine, semaphore) for e in correos))
+    await analizador.analizar(prep.correos, activas, db)
 
-    # 5. Exportar desde la BD: incluye lo analizado en ejecuciones anteriores
-    #    para los correos de esta lista, no solo lo nuevo.
-    vip_por_nombre = {p.nombre: p.vip for p in PLATAFORMAS}
-    filas = [
-        dict(zip(CAMPOS_CSV, fila), vip=vip_por_nombre[fila[1]])
-        for fila in db.obtener_resultados(correos, vip_por_nombre)
-    ]
-    vip = [f for f in filas if f["vip"] and f["estado"] == "Confirmado"]
+    filas = analizador.filas_de_correos(db, prep.correos, plataformas)
+    vip = analizador.solo_vip(filas)
+    analizador.exportar_csv(REPORT_CSV, filas)
+    analizador.exportar_csv(VIP_CSV, vip)
+    log.info("Exportado %s (%d filas) y %s (%d filas)", REPORT_CSV, len(filas), VIP_CSV, len(vip))
+    return 0
 
-    exportar_csv(REPORT_CSV, filas)
-    exportar_csv(VIP_CSV, vip)
 
-    logger.info("Reporte general exportado: %s", REPORT_CSV)
-    logger.info("Filtrados VIP exportados: %s", VIP_CSV)
-    logger.info("Total resultados: %d | VIP confirmados: %d", len(filas), len(vip))
-    return None
+# ---------------------------------------------------------------- modo ventana
+def ofrecer_instalacion(version: str) -> bool:
+    """
+    Primer arranque del .exe fuera de la carpeta de instalación.
+    Devuelve True si el programa debe cerrarse (se instaló y se lanzó la copia
+    instalada, o el usuario canceló).
+    """
+    from tkinter import messagebox
+    import tkinter as tk
+    from core import instalador
+
+    raiz = tk.Tk()
+    raiz.withdraw()
+    try:
+        respuesta = messagebox.askyesnocancel(
+            "Instalar Inbox Radar",
+            "¿Quieres instalar Inbox Radar en este equipo?\n\n"
+            f"• Se copiará a {instalador.INSTALL_DIR}\n"
+            "• Se crearán accesos directos en el escritorio y en el menú Inicio\n"
+            "• Aparecerá en \"Aplicaciones instaladas\" para poder desinstalarlo\n"
+            "• No necesita permisos de administrador\n\n"
+            "Sí: instalar    No: usarlo sin instalar    Cancelar: salir",
+            parent=raiz)
+        if respuesta is None:
+            return True
+        if respuesta is False:
+            instalador.recordar_portable()
+            return False
+        try:
+            exe = instalador.instalar(version)
+        except Exception as e:
+            logging.getLogger("inbox_radar").exception("Fallo al instalar")
+            messagebox.showerror("Inbox Radar", f"No se pudo instalar:\n{e}", parent=raiz)
+            return True
+        messagebox.showinfo("Inbox Radar",
+                            "Inbox Radar se ha instalado. Lo encontrarás en el escritorio y en el menú "
+                            "Inicio.\n\nYa puedes borrar el archivo que descargaste.", parent=raiz)
+        instalador.lanzar(exe)
+        return True
+    finally:
+        raiz.destroy()
+
+
+def ejecutar_ventana(version: str):
+    from core import analizador, instalador
+
+    if IS_FROZEN:
+        if instalador.esta_instalado_aqui():
+            try:
+                instalador.registrar(version)  # mantiene la versión al día en "Aplicaciones instaladas"
+            except OSError:
+                logging.getLogger("inbox_radar").warning("No se pudo actualizar el registro de Windows")
+        elif not instalador.eligio_portable():
+            if ofrecer_instalacion(version):
+                return
+
+    analizador.preparar_carpetas()
+    try:
+        # Icono propio en la barra de tareas (en lugar del de Python)
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("InboxRadar.App")
+    except (AttributeError, OSError):
+        pass
+    from ui.app import App
+    App(version).mainloop()
+
+
+def ejecutar_desinstalacion():
+    import tkinter as tk
+    from ui.app import confirmar_desinstalacion
+    raiz = tk.Tk()
+    raiz.withdraw()
+    try:
+        confirmar_desinstalacion(raiz)
+    finally:
+        raiz.destroy()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="inbox_radar", description="Inbox Radar")
+    parser.add_argument("--consola", action="store_true", help="analizar input/correos.txt sin ventana")
+    parser.add_argument("--desinstalar", action="store_true", help="desinstalar Inbox Radar")
+    args = parser.parse_args()
+
+    configurar_logging(consola=args.consola)
+    from core.updater import get_local_version
+    version = get_local_version()
+    log = logging.getLogger("inbox_radar")
+    log.info("Inbox Radar %s", version)
+
+    try:
+        if args.desinstalar:
+            ejecutar_desinstalacion()
+        elif args.consola:
+            return asyncio.run(ejecutar_consola())
+        else:
+            ejecutar_ventana(version)
+    except KeyboardInterrupt:
+        log.warning("Interrumpido por el usuario.")
+    except Exception as e:
+        log.exception("Error crítico")
+        if not args.consola:
+            try:
+                from tkinter import messagebox
+                messagebox.showerror("Inbox Radar", f"Error inesperado:\n{e}\n\nDetalles en {LOG_FILE}")
+            except Exception:
+                pass
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    estado = None
-    try:
-        estado = asyncio.run(main())
-    except KeyboardInterrupt:
-        logger.warning("Programa interrumpido por el usuario.")
-    except Exception as e:
-        logger.exception("Error crítico: %s", e)
-        print(f"\nERROR CRÍTICO: {e}")
-    finally:
-        # Mantener la consola abierta al hacer doble clic en el .exe, salvo si
-        # se está actualizando: el .bat necesita que el proceso termine ya.
-        if estado != "actualizando" and IS_FROZEN:
-            try:
-                input("\nPresiona Enter para salir...")
-            except (EOFError, RuntimeError):
-                pass
+    sys.exit(main())

@@ -31,6 +31,13 @@ dist/
 *.key
 *.pem
 
+# --- API keys ---
+config/hibp_api_key.txt
+
+# --- Ajustes y marcas locales del usuario ---
+config/preferencias.json
+portable.txt
+
 # --- Base de datos local (no subir historial de usuarios) ---
 historial.db
 *.db

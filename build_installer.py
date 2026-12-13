@@ -28,17 +28,22 @@ def build():
 
     ensure_pyinstaller()
 
-    # Solo version.json va empaquetado. Los modulos de config/ se incluyen solos
+    # version.json y el icono van empaquetados. Los modulos de config/ se incluyen solos
     # al importarse, y correos.txt / proxies.txt los crea el programa junto
     # al .exe en el primer arranque para que el usuario pueda editarlos.
+    icono = base_dir / "assets" / "inbox_radar.ico"
     add_data_args = [
         f"--add-data={version_json}{os.pathsep}.",
+        f"--add-data={icono}{os.pathsep}assets",
+        f"--add-data={base_dir / 'assets' / 'inbox_radar.png'}{os.pathsep}assets",
     ]
 
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--onefile",                 # Un solo ejecutable
-        "--console",                 # Con consola: es una herramienta de terminal
+        "--windowed",                # Aplicación con ventana (sin consola negra)
+        f"--icon={icono}",
+        "--collect-data", "customtkinter",   # temas y recursos de CustomTkinter
         "--clean",
         "--noconfirm",
         "--name", "inbox_radar",

@@ -50,5 +50,12 @@ VIP_PLATFORMS = ["Amazon", "Temu", "Shein", "Alibaba", "TikTok", "Facebook"]
 # Si el DNS no responde (sin internet, timeout) el correo se conserva.
 VALIDATE_MX = True
 
+# Have I Been Pwned (https://haveibeenpwned.com/API/Key)
+# La API key se lee de la variable de entorno HIBP_API_KEY o, si no existe,
+# de este archivo (junto al programa; nunca se sube a git).
+HIBP_API_KEY_FILE = BASE_DIR / "config" / "hibp_api_key.txt"
+HIBP_RPM = 10              # consultas por minuto que permite tu plan de HIBP
+HIBP_REVALIDAR_DIAS = 30   # volver a consultar un correo pasado este tiempo (salen filtraciones nuevas)
+
 # User-Agent impersonation para curl_cffi
 IMPERSONATE = "chrome120"

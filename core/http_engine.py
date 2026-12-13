@@ -2,7 +2,7 @@ import asyncio
 import logging
 import random
 import time
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Tuple
 from urllib.parse import urlsplit
 
 from curl_cffi.requests import AsyncSession
@@ -67,8 +67,9 @@ class HttpEngine:
         self.proxy_index += 1
         return proxy
 
-    async def _esperar_turno(self, url: str):
+    async def _esperar_turno(self, url: str, pausa: Optional[Tuple[float, float]] = None):
         """Respeta la pausa mínima entre peticiones al mismo dominio."""
+        minimo, maximo = pausa or (MIN_DELAY, MAX_DELAY)
         dominio = urlsplit(url).hostname or ""
         lock = self._locks_dominio.setdefault(dominio, asyncio.Lock())
         async with lock:
@@ -76,7 +77,7 @@ class HttpEngine:
             if espera > 0:
                 await asyncio.sleep(espera)
             self._proxima_peticion[dominio] = (
-                time.monotonic() + random.uniform(MIN_DELAY, MAX_DELAY)
+                time.monotonic() + random.uniform(minimo, maximo)
             )
 
     @staticmethod
@@ -105,18 +106,27 @@ class HttpEngine:
         if self._session is None:
             self._session = AsyncSession(impersonate=IMPERSONATE)
 
-    async def request(self, method: str, url: str, **kwargs) -> Any:
-        """Petición HTTP con límite de concurrencia, espaciado por dominio y reintentos."""
+    async def request(self, method: str, url: str, *,
+                      pausa: Optional[Tuple[float, float]] = None,
+                      usar_proxy: bool = True, **kwargs) -> Any:
+        """
+        Petición HTTP con límite de concurrencia, espaciado por dominio y reintentos.
+
+        pausa: (mín, máx) segundos entre peticiones a este dominio; por defecto
+               MIN_DELAY-MAX_DELAY. Útil para respetar el límite de una API.
+        usar_proxy: False para no enviar la petición por los proxies de
+               proxies.txt (p. ej. si lleva una API key).
+        """
         await self._ensure_session()
         kwargs.setdefault('timeout', REQUEST_TIMEOUT)
         backoff = BACKOFF_BASE
 
         for intento in range(1, MAX_RETRIES + 2):
-            proxy = self._siguiente_proxy()
+            proxy = self._siguiente_proxy() if usar_proxy else None
             if proxy:
                 kwargs['proxies'] = proxy
 
-            await self._esperar_turno(url)
+            await self._esperar_turno(url, pausa)
             try:
                 async with self._semaforo:
                     logger.debug("%s %s (proxy=%s, intento=%d)", method, url,

@@ -1,11 +1,12 @@
 import sqlite3
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from config.settings import DB_PATH
 
 # Estados definitivos: no se vuelven a analizar ni se sobrescriben.
 ESTADOS_FINALES = ("Confirmado", "Disponible")
+FORMATO_FECHA = "%Y-%m-%d %H:%M:%S"
 
 
 class DatabaseManager:
@@ -33,21 +34,36 @@ class DatabaseManager:
                 )
             """)
 
-    def email_ya_analizado(self, email, plataforma):
-        """True si el email ya tiene un estado final para esa plataforma."""
+    def email_ya_analizado(self, email, plataforma, revalidar_dias=None):
+        """
+        True si el email ya tiene un estado final para esa plataforma.
+        Con revalidar_dias, el estado final caduca pasado ese número de días.
+        """
         with self._conectar() as conn:
             row = conn.execute(
-                "SELECT estado FROM historial WHERE email = ? AND plataforma = ?",
+                "SELECT estado, fecha_analisis FROM historial WHERE email = ? AND plataforma = ?",
                 (email, plataforma)
             ).fetchone()
-        return bool(row and row[0] in ESTADOS_FINALES)
+        if not row or row[0] not in ESTADOS_FINALES:
+            return False
+        if revalidar_dias is None:
+            return True
+        try:
+            fecha = datetime.strptime(row[1], FORMATO_FECHA)
+        except (TypeError, ValueError):
+            return False
+        return datetime.now() - fecha < timedelta(days=revalidar_dias)
 
-    def guardar_resultado(self, email, plataforma, estado, detalle=""):
+    def guardar_resultado(self, email, plataforma, estado, detalle="", revalidable=False):
         """
-        Guarda o actualiza un resultado. Un estado final existente nunca se
-        sobrescribe. Devuelve True si se escribió algo.
+        Guarda o actualiza un resultado. Devuelve True si se escribió algo.
+
+        Un estado final existente no se sobrescribe, salvo que la plataforma sea
+        revalidable y el nuevo estado también sea final (un error temporal
+        nunca borra un resultado bueno).
         """
-        fecha = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        fecha = datetime.now().strftime(FORMATO_FECHA)
+        finales = ",".join("?" * len(ESTADOS_FINALES))
         with self._conectar() as conn, conn:
             cur = conn.execute(f"""
                 INSERT INTO historial (email, plataforma, estado, detalle, fecha_analisis)
@@ -56,8 +72,10 @@ class DatabaseManager:
                     estado = excluded.estado,
                     detalle = excluded.detalle,
                     fecha_analisis = excluded.fecha_analisis
-                WHERE historial.estado NOT IN ({",".join("?" * len(ESTADOS_FINALES))})
-            """, (email, plataforma, estado, detalle, fecha, *ESTADOS_FINALES))
+                WHERE historial.estado NOT IN ({finales})
+                   OR (? AND excluded.estado IN ({finales}))
+            """, (email, plataforma, estado, detalle, fecha,
+                  *ESTADOS_FINALES, int(revalidable), *ESTADOS_FINALES))
             return cur.rowcount > 0
 
     def obtener_resultados(self, emails, plataformas):

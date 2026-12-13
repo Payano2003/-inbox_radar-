@@ -1,221 +1,140 @@
 # Inbox Radar
 
-Inbox Radar es una herramienta de OSINT para verificar si direcciones de correo electronico estan registradas en plataformas. Actualmente solo funciona la comprobacion de Gravatar (ver Limitaciones).
+Programa de Windows para comprobar listas de correos electrónicos:
 
-Incluye:
-- Verificacion de correos contra multiples plataformas
-- Motor HTTP asincrono con rotacion de proxies y evasion de deteccion
-- Base de datos SQLite para evitar re-analisis
-- Exportacion a CSV (reporte general y filtrados VIP)
-- Autoactualizacion automatica desde GitHub Releases
-- Instalador portable (.exe) - no requiere instalar Python
+- **Gravatar**: si el correo tiene un perfil o avatar en Gravatar.
+- **Have I Been Pwned**: si el correo aparece en filtraciones de datos conocidas (necesita una API key de pago).
+
+Incluye historial en SQLite (no repite lo ya comprobado), exportación a CSV, instalación con accesos directos y actualizaciones automáticas firmadas.
 
 ---
 
-## Estructura del proyecto
+## Instalación (usuario final)
 
-```
-inbox_radar/
-├── dist/
-│   └── inbox_radar.exe          # Instalador portable
-├── main.py                      # Orquestador principal
-├── build_installer.py           # Compila el .exe con PyInstaller
-├── version.json                 # Control de version
-├── requirements.txt             # Dependencias del proyecto
-├── requirements_installer.txt   # Dependencias para compilar
-├── .gitignore                   # Archivos ignorados por Git
-├── README.md                    # Este archivo
-├── config/
-│   ├── __init__.py
-│   ├── settings.py              # Configuracion de concurrencia, tiempos, rutas
-│   ├── proxies.txt              # Lista de proxies (ip:puerto:user:pass)
-│   └── update_settings.py       # Configuracion de autoactualizacion (GitHub)
-├── core/
-│   ├── __init__.py
-│   ├── database.py              # Gestor SQLite (historial.db)
-│   ├── cleaner.py               # Limpieza, duplicados, DNS/MX con dnspython
-│   ├── http_engine.py           # curl_cffi AsyncSession, proxies, backoff 429/403
-│   └── updater.py               # Motor de autoactualizacion
-├── platforms/
-│   ├── __init__.py
-│   ├── base_platform.py         # Clase base abstracta
-│   └── gravatar_check.py        # Verificador de prueba (Gravatar MD5)
-├── input/
-│   └── correos.txt              # Lista de correos a analizar
-└── output/
-    ├── reporte_general.csv      # Todos los resultados
-    └── filtrados_vip.csv        # Solo Confirmado de plataformas VIP
-```
+1. Descarga `inbox_radar.exe` de la última [Release](https://github.com/Payano2003/-inbox_radar-/releases/latest).
+2. Ábrelo. La primera vez pregunta si quieres instalarlo:
+   - **Sí**: se copia a `%LOCALAPPDATA%\Programs\Inbox Radar`, crea accesos directos en el escritorio y en el menú Inicio y aparece en *Configuración → Aplicaciones instaladas*. No necesita permisos de administrador. Después puedes borrar el archivo descargado.
+   - **No**: se usa sin instalar desde la carpeta donde esté (no vuelve a preguntar; borra `portable.txt` para que pregunte otra vez).
 
+Sirve igual para instalarlo en otros equipos: el mismo `.exe` es el instalador. No hace falta Python.
 
-## Instalacion rapida (usuario final)
+> Windows puede mostrar "Editor desconocido" o el aviso de SmartScreen la primera vez: el programa está firmado con un certificado propio, no con uno de una autoridad reconocida. Pulsa *Más información → Ejecutar de todas formas*.
 
-No necesitas instalar Python. Solo descarga y ejecuta:
-
-1. Ve a los Releases del repositorio en GitHub.
-2. Descarga inbox_radar.exe.
-3. Copialo a una carpeta en tu Windows (ej: C:\InboxRadar\).
-4. Haz doble clic en inbox_radar.exe.
-
-En el primer arranque el programa crea, junto al .exe, `config/proxies.txt`, `input/correos.txt` y `output/`, y se detiene para que escribas los correos en `input/correos.txt`. La base de datos (`historial.db`), el log y los CSV tambien se guardan en esa carpeta, asi que el .exe debe estar en una carpeta donde tengas permiso de escritura (no en `C:\Program Files`).
+**Desinstalar:** *Acerca de → Desinstalar…* dentro del programa, o desde *Aplicaciones instaladas* de Windows. Pregunta si quieres conservar tus datos.
 
 ---
 
-## Instalacion para desarrolladores
+## Uso
 
-Si quieres modificar el codigo:
+| Sección | Qué hace |
+| --- | --- |
+| **Analizar** | Pega o importa (`.txt` / `.csv`) una lista de correos, elige las plataformas y pulsa *Iniciar análisis*. Se puede detener; lo comprobado queda guardado. |
+| **Resultados** | Todo el historial, con buscador y filtros por estado y plataforma. Exporta lo mostrado o solo los VIP a CSV. |
+| **Ajustes** | API key de Have I Been Pwned y consultas por minuto de tu plan, proxies y tema claro/oscuro. |
+| **Acerca de** | Versión, buscar actualizaciones, carpeta de datos y desinstalar. |
+
+Estados: **Encontrado** (Confirmado), **No encontrado** (Disponible) y **Pendiente** (error o límite; se reintenta en el siguiente análisis). Los resultados de Gravatar son definitivos; los de Have I Been Pwned se vuelven a consultar pasados 30 días, porque se publican filtraciones nuevas.
+
+### Have I Been Pwned
+
+1. Contrata una API key en <https://haveibeenpwned.com/API/Key>.
+2. Pégala en *Ajustes → Have I Been Pwned* y pon las consultas por minuto de tu plan (10 en el básico).
+
+La clave se guarda en `config/hibp_api_key.txt` junto al programa (o se lee de la variable de entorno `HIBP_API_KEY`) y **nunca se envía por los proxies**. Al publicar estos datos, HIBP pide atribución ("datos de Have I Been Pwned").
+
+### Dónde están los datos
+
+Junto al programa (instalado: `%LOCALAPPDATA%\Programs\Inbox Radar`):
+
+| Archivo | Contenido |
+| --- | --- |
+| `historial.db` | Historial de análisis (SQLite) |
+| `input/correos.txt` | Última lista de correos analizada |
+| `output/*.csv` | Exportaciones |
+| `config/preferencias.json` | Ajustes |
+| `config/hibp_api_key.txt` | API key de HIBP |
+| `config/proxies.txt` | Proxies |
+| `inbox_radar.log` | Registro de actividad |
+
+### Modo consola
+
+`inbox_radar.exe --consola` (o `python main.py --consola`) analiza `input/correos.txt` sin ventana y exporta `output/reporte_general.csv` y `output/filtrados_vip.csv`. En el `.exe` la salida va solo a `inbox_radar.log`.
+
+---
+
+## Desarrollo
 
 ```powershell
-# Clonar el repositorio
-git clone https://github.com/TU_USUARIO/TU_REPOSITORIO.git
-cd TU_REPOSITORIO
-
-# Crear entorno virtual (opcional pero recomendado)
-python -m venv venv
-venv\Scripts\activate
-
-# Instalar dependencias
-pip install -r requirements.txt
-
-# Ejecutar
-python main.py
+git clone https://github.com/Payano2003/-inbox_radar-.git
+cd -inbox_radar-
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt -r requirements_installer.txt
+python main.py            # ventana
+python main.py --consola  # sin ventana
 ```
 
----
+### Estructura
 
-## Configuracion
-
-### 1. Correos a analizar
-Edita input/correos.txt y escribe un correo por linea:
-```
-usuario1@example.com
-usuario2@gmail.com
-prueba@outlook.com
-```
-
-### 2. Proxies (opcional)
-Edita config/proxies.txt. Formato:
-```
-# Formato: ip:puerto:usuario:contraseña  o  ip:puerto
-123.45.67.89:8080:usuario:contraseña
-98.76.54.32:3128
-```
-
-### 3. Configuracion general (config/settings.py)
-- SEMAPHORE_LIMIT — correos procesados en paralelo
-- MAX_CONCURRENT_REQUESTS — peticiones HTTP simultaneas como maximo (todas las plataformas)
-- MIN_DELAY / MAX_DELAY — pausa minima aleatoria entre dos peticiones al mismo dominio (segundos)
-- VIP_PLATFORMS — nombres de las plataformas que van a filtrados_vip.csv (unica fuente; las clases no lo deciden)
-- VALIDATE_MX — descarta correos cuyo dominio no existe o no acepta correo (si el DNS no responde, se conservan)
-
-### 4. Autoactualizacion (config/update_settings.py)
-```python
-GITHUB_USER = "Payano2003"
-GITHUB_REPO = "-inbox_radar-"
-AUTO_UPDATE = True
-```
-El repositorio debe ser publico: el .exe consulta la API publica de GitHub sin credenciales.
-
-
-## Como agregar nuevas plataformas
-
-1. Crea un archivo en platforms/, por ejemplo platforms/amazon_check.py:
-
-```python
-from platforms.base_platform import BasePlatform
-from core.http_engine import HttpEngine
-
-class AmazonCheck(BasePlatform):
-    def __init__(self):
-        super().__init__(nombre="Amazon")  # VIP si "Amazon" esta en VIP_PLATFORMS
-
-    async def check(self, email: str, http_engine: HttpEngine) -> dict:
-        # Tu logica de verificacion aqui
-        return self.resultado(email, "Confirmado", "Detalles...")
+```text
+main.py                  Punto de entrada: instalación, ventana, --consola, --desinstalar
+ui/app.py                Ventana (CustomTkinter)
+core/analizador.py       Lógica del análisis, común a ventana y consola
+core/instalador.py       Instalación, accesos directos, registro y desinstalación
+core/updater.py          Actualizaciones desde GitHub Releases (SHA-256 + firma)
+core/firma.py            Verificación de la firma Authenticode
+core/http_engine.py      HTTP asíncrono: concurrencia, ritmo por dominio, reintentos, proxies
+core/database.py         Historial SQLite
+core/cleaner.py          Limpieza de correos y validación de dominios (MX)
+core/preferencias.py     Ajustes del usuario, API key y proxies
+platforms/               Una clase por plataforma (BasePlatform)
+config/settings.py       Rutas y valores por defecto
+config/update_settings.py Repositorio de actualizaciones y huellas del certificado
+assets/                  Icono (generado con tools/generar_icono.py)
+publicar_version.ps1     Compila, firma y publica una versión
 ```
 
-2. Registralo en main.py:
-```python
-from platforms.amazon_check import AmazonCheck
+### Añadir una plataforma
 
-PLATAFORMAS = [
-    GravatarCheck(),
-    AmazonCheck(),
-]
-```
+1. Crea `platforms/mi_check.py` con una clase que herede de `BasePlatform` e implemente `check()`. Opcional: `revalidar_dias` para que los resultados caduquen y `motivo_no_disponible()` si necesita configuración (p. ej. una API key).
+2. Añádela en `crear_plataformas()` de `core/analizador.py`.
+3. **Compruébala antes** con un correo que sepas que está registrado y con uno inventado: si no da resultados distintos, no la añadas.
 
-3. Ejecuta: python main.py
+Los módulos de Amazon, Temu, Shein, Alibaba, TikTok y Facebook de `platforms/` están desactivados porque daban resultados falsos: consultan páginas de login generadas con JavaScript que no indican si la cuenta existe.
 
----
+### Publicar una versión
 
-## Actualizacion automatica
-
-Cada vez que inicias inbox_radar.exe (no al ejecutar `python main.py`):
-
-1. Lee la version local desde version.json (empaquetado dentro del .exe).
-2. Consulta la ultima Release del repositorio en GitHub.
-3. Si su version es mayor que la local, descarga `inbox_radar.exe` y comprueba su SHA-256 contra `inbox_radar.exe.sha256` (o contra el digest que publica GitHub). Si no coincide, no actualiza.
-4. Comprueba la firma Authenticode: Windows debe confirmar que el archivo no se ha modificado y el firmante debe ser uno de los certificados de `SIGNING_CERT_THUMBPRINTS` (config/update_settings.py). Si no, borra la descarga y no actualiza.
-5. El programa se cierra; un script espera a que el .exe quede libre, lo reemplaza y arranca la version nueva.
-
-### Para publicar una nueva version (desarrollador):
-
-Las versiones se compilan, firman y publican **desde tu PC**, para que la clave de firma nunca pase por GitHub. GitHub Actions solo comprueba que el codigo compila.
+Las versiones se compilan, firman y publican **desde tu PC**, para que la clave de firma nunca pase por GitHub. GitHub Actions solo comprueba que el código compila.
 
 ```powershell
-# Una sola vez
-gh auth login
-
-# 1. Haz commit de tus cambios en main
-# 2. Prueba la compilacion y la firma sin publicar (opcional)
-.\publicar_version.ps1 -Version 1.1.0 -SinPublicar
-# 3. Publica
-.\publicar_version.ps1 -Version 1.1.0
+gh auth login                                        # una sola vez
+.\publicar_version.ps1 -Version 1.2.0 -SinPublicar   # opcional: probar compilación y firma
+.\publicar_version.ps1 -Version 1.2.0                # publicar
 ```
 
-El script escribe la version en version.json, compila, firma con el certificado de `Cert:\CurrentUser\My`, verifica la firma igual que el actualizador, calcula el SHA-256, hace commit y tag, los sube y crea la Release con `inbox_radar.exe` e `inbox_radar.exe.sha256`.
+El script escribe la versión en `version.json`, compila, firma con el certificado de `Cert:\CurrentUser\My`, verifica la firma igual que el actualizador, calcula el SHA-256, hace commit y tag, los sube y crea la Release con `inbox_radar.exe` e `inbox_radar.exe.sha256`. Si `gh` no funciona, `-SinGh` hace todo menos la Release y explica cómo crearla en la web.
 
-Si PowerShell bloquea el script: `powershell -ExecutionPolicy Bypass -File .\publicar_version.ps1 -Version 1.1.0`.
+### Actualizaciones automáticas
+
+Al abrir el programa instalado (no al ejecutar `python main.py`) se consulta la última Release. Si su versión es mayor, pregunta y, si aceptas, descarga el `.exe`, comprueba su SHA-256 y su firma Authenticode (el firmante debe ser uno de los certificados de `SIGNING_CERT_THUMBPRINTS`) y lo sustituye. Si algo no cuadra, no actualiza.
 
 ### Certificado de firma
 
-- Es **autofirmado** (`CN=Inbox Radar`, valido hasta diciembre de 2031). Protege las actualizaciones, pero Windows sigue mostrando "Editor desconocido" y el aviso de SmartScreen la primera vez que se abre el .exe. Para quitar ese aviso hace falta un certificado de una autoridad reconocida (Azure Trusted Signing o un certificado OV comercial).
-- **Haz una copia de seguridad.** Si pierdes la clave, los programas ya instalados no aceptaran ninguna version nueva y habra que reinstalarlos a mano. Exportala con una contrasena tuya y guardala fuera del PC (USB, gestor de contrasenas), nunca en el repositorio:
+- Autofirmado (`CN=Inbox Radar`, válido hasta diciembre de 2031). Protege las actualizaciones, pero no quita el aviso de SmartScreen (para eso hace falta Azure Trusted Signing o un certificado OV comercial).
+- **Guarda una copia de seguridad.** Si se pierde la clave, los programas instalados no aceptarán ninguna versión nueva:
 
   ```powershell
-  $pwd = Read-Host "Contrasena para la copia" -AsSecureString
+  $pwd = Read-Host "Contraseña para la copia" -AsSecureString
   Export-PfxCertificate -Cert Cert:\CurrentUser\My\FB86DCDAD8238F3A0D0C717B9D22B5174065BAFE -FilePath "E:\inbox_radar_firma.pfx" -Password $pwd
   ```
-- **Cambiar de certificado:** publica primero una version firmada con el certificado viejo que ya incluya la huella del nuevo en `SIGNING_CERT_THUMBPRINTS`; despues ya puedes firmar con el nuevo.
+- **Cambiar de certificado:** publica primero una versión firmada con el viejo que ya incluya la huella del nuevo en `SIGNING_CERT_THUMBPRINTS`.
 
 ---
 
-## Limitaciones y notas importantes
+## Uso responsable
 
-- DNS/MX: La validacion de dominios requiere conexion a internet para consultar registros MX.
-- Plataformas: solo Gravatar funciona. Los modulos de Amazon, Temu, Shein, Alibaba, TikTok y Facebook de platforms/ estan desactivados en main.py porque daban resultados falsos: consultan paginas de login generadas con JavaScript que no indican si la cuenta existe. Mientras solo este Gravatar (que no es VIP), filtrados_vip.csv saldra vacio.
-- Antes de activar una plataforma nueva, compruebala con un correo que sepas que tiene cuenta y con uno inventado: si no da resultados distintos, no la actives. Confirmado y Disponible son definitivos y no se vuelven a comprobar.
-- Windows: El instalador .exe esta compilado para Windows 64 bits.
-- Base de datos: Un correo marcado como Confirmado o Disponible no se volbera a analizar para esa misma plataforma.
-
----
-
-## Etica y uso responsable
-
-Esta herramienta esta disenada para fines educativos y de auditoria con consentimiento. El usuario es responsable del uso que le de y debe cumplir con los Terminos de Servicio de cada plataforma consultada.
-
----
+Usa esta herramienta solo con correos propios o con el consentimiento de sus titulares, y respetando los términos de cada servicio. Las direcciones de correo son datos personales (RGPD y leyes equivalentes).
 
 ## Licencia
 
-MIT License - Libre para uso personal y comercial con atribucion.
-
----
-
-## Salidas del programa
-
-| Archivo | Descripcion |
-|---------|-------------|
-| output/reporte_general.csv | Ultimo resultado de cada correo de input/correos.txt en cada plataforma, incluidos los obtenidos en ejecuciones anteriores |
-| output/filtrados_vip.csv | Solo correos Confirmado en plataformas marcadas como VIP |
-| historial.db | Base de datos SQLite con el historial completo |
+MIT.

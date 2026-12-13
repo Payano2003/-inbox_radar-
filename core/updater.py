@@ -179,9 +179,9 @@ goto reintentar
 start "" "{current_exe_path}"
 goto fin
 :fallo
-echo No se pudo reemplazar el ejecutable. La version nueva esta en:
-echo   {new_exe_path}
-pause
+rem Sin ventana: se deja la version nueva junto al .exe para instalarla a mano
+del "{new_exe_path}.error" >nul 2>&1
+echo No se pudo reemplazar el ejecutable; la version nueva es este archivo.> "{new_exe_path}.error"
 :fin
 (goto) 2>nul & del "%~f0"
 """
@@ -221,7 +221,7 @@ async def perform_update(remote_info: dict) -> bool:
     script_path = create_update_script(str(new_exe_path), str(current_exe))
     subprocess.Popen(
         ["cmd", "/c", script_path],
-        creationflags=subprocess.CREATE_NEW_CONSOLE,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         close_fds=True,
     )
     return True
