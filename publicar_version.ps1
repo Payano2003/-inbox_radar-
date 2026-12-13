@@ -69,13 +69,13 @@ if (-not (Select-String -Path "config\update_settings.py" -Pattern $Thumbprint -
     throw "La huella $Thumbprint no está en SIGNING_CERT_THUMBPRINTS: los clientes rechazarían esta versión."
 }
 
-$local = (Get-Content $VersionJson -Raw | ConvertFrom-Json).version
+$local = (Get-Content $VersionJson -Raw -Encoding UTF8 | ConvertFrom-Json).version
 if ([version]$Version -le [version]$local) { throw "La versión $Version no es mayor que la actual ($local)." }
 
 # ---------------------------------------------------------------- compilar y firmar
 $versionJsonOriginal = [IO.File]::ReadAllText($VersionJson)
 try {
-    $datos = Get-Content $VersionJson -Raw | ConvertFrom-Json
+    $datos = Get-Content $VersionJson -Raw -Encoding UTF8 | ConvertFrom-Json
     $datos.version = $Version
     # UTF-8 sin BOM: json.load(encoding="utf-8") no acepta BOM
     [IO.File]::WriteAllText($VersionJson, ($datos | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
