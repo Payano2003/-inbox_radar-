@@ -13,14 +13,14 @@ Incluye historial en SQLite (no repite lo ya comprobado), exportación a CSV, in
 
 1. Descarga `inbox_radar.exe` de la última [Release](https://github.com/Payano2003/-inbox_radar-/releases/latest).
 2. Ábrelo. La primera vez pregunta si quieres instalarlo:
-   - **Sí**: se copia a `%LOCALAPPDATA%\Programs\Inbox Radar`, crea accesos directos en el escritorio y en el menú Inicio y aparece en *Configuración → Aplicaciones instaladas*. No necesita permisos de administrador. Después puedes borrar el archivo descargado.
+   - **Sí**: se copia a `%LOCALAPPDATA%\Programs\Inbox Radar`, crea accesos directos en el escritorio y en el menú Inicio (carpeta *Inbox Radar*, con el programa y su desinstalador) y aparece en *Configuración → Aplicaciones instaladas*. No necesita permisos de administrador. Después puedes borrar el archivo descargado.
    - **No**: se usa sin instalar desde la carpeta donde esté (no vuelve a preguntar; borra `portable.txt` para que pregunte otra vez).
 
 Sirve igual para instalarlo en otros equipos: el mismo `.exe` es el instalador. No hace falta Python.
 
 > Windows puede mostrar "Editor desconocido" o el aviso de SmartScreen la primera vez: el programa está firmado con un certificado propio, no con uno de una autoridad reconocida. Pulsa *Más información → Ejecutar de todas formas*.
 
-**Desinstalar:** *Acerca de → Desinstalar…* dentro del programa, o desde *Aplicaciones instaladas* de Windows. Pregunta si quieres conservar tus datos.
+**Desinstalar:** menú Inicio → carpeta *Inbox Radar* → *Desinstalar Inbox Radar*, *Acerca de → Desinstalar…* dentro del programa, o *Aplicaciones instaladas* de Windows. Pregunta si quieres conservar tus datos.
 
 ---
 

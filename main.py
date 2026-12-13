@@ -9,6 +9,7 @@ import argparse
 import asyncio
 import ctypes
 import logging
+import subprocess
 import sys
 
 from config.settings import IS_FROZEN, LOG_FILE, INPUT_FILE, REPORT_CSV, VIP_CSV, DB_PATH
@@ -115,8 +116,9 @@ def ejecutar_ventana(version: str):
         if instalador.esta_instalado_aqui():
             try:
                 instalador.registrar(version)  # mantiene la versión al día en "Aplicaciones instaladas"
-            except OSError:
-                logging.getLogger("inbox_radar").warning("No se pudo actualizar el registro de Windows")
+                instalador.migrar_accesos()
+            except (OSError, subprocess.SubprocessError):
+                logging.getLogger("inbox_radar").warning("No se pudo actualizar el registro o los accesos")
         elif not instalador.eligio_portable():
             if ofrecer_instalacion(version):
                 return

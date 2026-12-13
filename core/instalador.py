@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -79,25 +79,71 @@ def _carpeta_especial(nombre: str) -> Path:
     return Path(ruta)
 
 
-def rutas_accesos() -> List[Path]:
+def _carpetas_accesos() -> Tuple[Path, Path]:
+    """(escritorio, menú Inicio > Programas)."""
     if _ACCESOS_DIR:
         base = Path(_ACCESOS_DIR)
-        return [base / f"{NOMBRE} (Escritorio).lnk", base / f"{NOMBRE} (Inicio).lnk"]
-    return [_carpeta_especial("Desktop") / f"{NOMBRE}.lnk",
-            _carpeta_especial("Programs") / f"{NOMBRE}.lnk"]
+        return base / "Escritorio", base / "Inicio"
+    return _carpeta_especial("Desktop"), _carpeta_especial("Programs")
 
 
-def crear_acceso(lnk: Path, destino: Path):
+def accesos() -> List[Tuple[Path, str, str]]:
+    """
+    Accesos directos del programa: [(ruta .lnk, argumentos, descripción)].
+    Escritorio: el programa. Menú Inicio: carpeta "Inbox Radar" con el
+    programa y su desinstalador.
+    """
+    escritorio, programas = _carpetas_accesos()
+    carpeta = programas / NOMBRE
+    desc = "Comprueba correos en Gravatar y Have I Been Pwned"
+    return [
+        (escritorio / f"{NOMBRE}.lnk", "", desc),
+        (carpeta / f"{NOMBRE}.lnk", "", desc),
+        (carpeta / f"Desinstalar {NOMBRE}.lnk", "--desinstalar", f"Desinstala {NOMBRE} de este equipo"),
+    ]
+
+
+def _acceso_antiguo() -> Path:
+    """Acceso suelto en el menú Inicio que creaba la versión 1.1.0."""
+    return _carpetas_accesos()[1] / f"{NOMBRE}.lnk"
+
+
+def rutas_accesos() -> List[Path]:
+    return [lnk for lnk, _, _ in accesos()]
+
+
+def crear_acceso(lnk: Path, destino: Path, argumentos: str = "", descripcion: str = ""):
     lnk.parent.mkdir(parents=True, exist_ok=True)
     script = ("$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:IR_LNK); "
-              "$s.TargetPath = $env:IR_EXE; $s.WorkingDirectory = $env:IR_DIR; "
-              "$s.IconLocation = \"$env:IR_EXE,0\"; "
-              "$s.Description = 'Comprueba correos en Gravatar y Have I Been Pwned'; $s.Save()")
+              "$s.TargetPath = $env:IR_EXE; $s.Arguments = $env:IR_ARGS; "
+              "$s.WorkingDirectory = $env:IR_DIR; $s.IconLocation = \"$env:IR_EXE,0\"; "
+              "$s.Description = $env:IR_DESC; $s.Save()")
     subprocess.run(
         ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-        env={**os.environ, "IR_LNK": str(lnk), "IR_EXE": str(destino), "IR_DIR": str(destino.parent)},
+        env={**os.environ, "IR_LNK": str(lnk), "IR_EXE": str(destino), "IR_DIR": str(destino.parent),
+             "IR_ARGS": argumentos, "IR_DESC": descripcion},
         check=True, capture_output=True, timeout=60, creationflags=_SIN_VENTANA,
     )
+
+
+def crear_accesos(destino: Path):
+    for lnk, argumentos, descripcion in accesos():
+        crear_acceso(lnk, destino, argumentos, descripcion)
+
+
+def migrar_accesos():
+    """
+    Instalaciones de la 1.1.0: el acceso suelto del menú Inicio pasa a la
+    carpeta "Inbox Radar" junto al de desinstalar. No recrea accesos que el
+    usuario haya borrado a propósito.
+    """
+    antiguo = _acceso_antiguo()
+    if not antiguo.exists():
+        return
+    antiguo.unlink()
+    for lnk, argumentos, descripcion in accesos()[1:]:
+        crear_acceso(lnk, INSTALLED_EXE, argumentos, descripcion)
+    logger.info("Accesos del menú Inicio reorganizados en la carpeta %s", NOMBRE)
 
 
 # ---------------------------------------------------------------- registro de Windows
@@ -151,8 +197,7 @@ def instalar(version: str, origen: Optional[Path] = None) -> Path:
                 shutil.copy2(src, dst)
             logger.info("Datos trasladados a la instalación: %s", nombre)
 
-    for lnk in rutas_accesos():
-        crear_acceso(lnk, INSTALLED_EXE)
+    crear_accesos(INSTALLED_EXE)
     registrar(version)
     logger.info("Instalado en %s", INSTALL_DIR)
     return INSTALLED_EXE
@@ -169,8 +214,12 @@ def desinstalar(borrar_datos: bool):
     instalación (o solo del .exe si se conservan los datos) cuando el
     programa se cierre.
     """
-    for lnk in rutas_accesos():
+    for lnk in rutas_accesos() + [_acceso_antiguo()]:
         lnk.unlink(missing_ok=True)
+    try:
+        (_carpetas_accesos()[1] / NOMBRE).rmdir()  # solo si ha quedado vacía
+    except OSError:
+        pass
     desregistrar()
 
     if borrar_datos:
