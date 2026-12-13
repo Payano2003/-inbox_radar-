@@ -25,6 +25,12 @@ dist/
 *.spec
 *.exe
 
+# --- Claves y certificados (la clave de firma vive en el almacen de Windows) ---
+*.pfx
+*.p12
+*.key
+*.pem
+
 # --- Base de datos local (no subir historial de usuarios) ---
 historial.db
 *.db

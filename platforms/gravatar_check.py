@@ -11,7 +11,7 @@ class GravatarCheck(BasePlatform):
     """
 
     def __init__(self):
-        super().__init__(nombre="Gravatar", vip=False)
+        super().__init__(nombre="Gravatar")
 
     async def check(self, email: str, http_engine: HttpEngine) -> dict:
         email_hash = hashlib.md5(email.strip().lower().encode('utf-8')).hexdigest()

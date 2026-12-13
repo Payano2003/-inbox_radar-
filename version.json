@@ -1,6 +1,4 @@
 {
     "version": "1.0.0",
-    "build": 1,
-    "description": "Versión inicial de Inbox Radar",
-    "download_url": "https://tu-servidor.com/updates/inbox_radar.exe"
+    "description": "Versión inicial de Inbox Radar"
 }

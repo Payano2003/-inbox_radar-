@@ -1,23 +1,27 @@
+import asyncio
+import logging
 import re
 from functools import lru_cache
+from typing import List, Optional, Tuple
+
+import dns.exception
 import dns.resolver
+
+logger = logging.getLogger(__name__)
 
 EMAIL_REGEX = re.compile(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
 
-# Caché en memoria para registros MX (dominio -> bool)
-_mx_cache = {}
-
 
 def limpiar_email(email):
-    """Limpia espacios y normaliza el email a minúsculas."""
+    """Limpia espacios y normaliza el email a minúsculas. None si no es válido."""
     if not email:
         return None
     email = email.strip().lower()
     return email if EMAIL_REGEX.match(email) else None
 
 
-def eliminar_duplicados(emails):
-    """Elimina duplicados manteniendo el orden de aparición."""
+def limpiar_lista(emails):
+    """Normaliza, valida la sintaxis y elimina duplicados manteniendo el orden."""
     visto = set()
     resultado = []
     for email in emails:
@@ -28,38 +32,55 @@ def eliminar_duplicados(emails):
     return resultado
 
 
-def validar_sintaxis(email):
-    """Valida la sintaxis básica del email con expresión regular."""
-    return bool(EMAIL_REGEX.match(email or ""))
-
-
 @lru_cache(maxsize=1024)
-def validar_dns_mx_cached(domain):
+def dominio_acepta_correo(domain: str) -> Optional[bool]:
     """
-    Valida registros MX de un dominio usando dnspython con caché en memoria.
-    Retorna True si existen registros MX.
+    True  -> el dominio tiene MX (o, sin MX, un registro A/AAAA: RFC 5321).
+    False -> el dominio no existe, publica "null MX" o no tiene dónde entregar.
+    None  -> no se pudo saber (sin red, timeout, servidores DNS caídos).
     """
     try:
-        answers = dns.resolver.resolve(domain, 'MX')
-        return len(answers) > 0
-    except Exception:
+        respuesta = dns.resolver.resolve(domain, "MX", lifetime=5)
+        # "Null MX" (RFC 7505): MX 0 "." significa que el dominio no acepta correo
+        destinos = [str(r.exchange).rstrip(".") for r in respuesta]
+        return any(destinos)
+    except dns.resolver.NXDOMAIN:
         return False
+    except dns.resolver.NoAnswer:
+        pass  # sin MX: probar registro A/AAAA
+    except (dns.exception.Timeout, dns.resolver.NoNameservers, dns.resolver.NoResolverConfiguration):
+        return None
+    except dns.exception.DNSException:
+        return None
+
+    for tipo in ("A", "AAAA"):
+        try:
+            dns.resolver.resolve(domain, tipo, lifetime=5)
+            return True
+        except (dns.resolver.NoAnswer, dns.resolver.NXDOMAIN):
+            continue
+        except dns.exception.DNSException:
+            return None
+    return False
 
 
-def validar_dominio_mx(email):
-    """Valida que el dominio del email tenga registros MX."""
-    try:
-        domain = email.split('@')[1]
-        return validar_dns_mx_cached(domain)
-    except Exception:
-        return False
-
-
-def limpiar_lista(emails):
+async def filtrar_por_mx(emails: List[str]) -> Tuple[List[str], List[str]]:
     """
-    Limpia, elimina duplicados y valida sintaxis de una lista de emails.
-    Retorna solo los emails válidos y únicos.
+    Separa los correos cuyo dominio no puede recibir correo.
+    Devuelve (validos, descartados). Si el DNS no responde, el correo se conserva.
     """
-    unicos = eliminar_duplicados(emails)
-    validos = [e for e in unicos if validar_sintaxis(e)]
-    return validos
+    dominios = sorted({e.split("@", 1)[1] for e in emails})
+    estados = await asyncio.gather(
+        *(asyncio.to_thread(dominio_acepta_correo, d) for d in dominios)
+    )
+    por_dominio = dict(zip(dominios, estados))
+
+    sin_respuesta = [d for d, ok in por_dominio.items() if ok is None]
+    if sin_respuesta:
+        logger.warning("DNS sin respuesta para %d dominio(s); se conservan sus correos: %s",
+                       len(sin_respuesta), ", ".join(sin_respuesta[:5]))
+
+    validos, descartados = [], []
+    for e in emails:
+        (descartados if por_dominio[e.split("@", 1)[1]] is False else validos).append(e)
+    return validos, descartados

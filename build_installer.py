@@ -2,6 +2,7 @@
 Script para compilar Inbox Radar a un ejecutable portable (.exe) con PyInstaller.
 Uso: python build_installer.py
 """
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -27,18 +28,19 @@ def build():
 
     ensure_pyinstaller()
 
-    # En Windows el separador para --add-data es punto y coma (;)
+    # Solo version.json va empaquetado. Los modulos de config/ se incluyen solos
+    # al importarse, y correos.txt / proxies.txt los crea el programa junto
+    # al .exe en el primer arranque para que el usuario pueda editarlos.
     add_data_args = [
-        f"--add-data={version_json};.",
-        f"--add-data={base_dir / 'config' / 'update_settings.py'};config",
-        f"--add-data={base_dir / 'config' / 'proxies.txt'};config",
-        f"--add-data={base_dir / 'input' / 'correos.txt'};input",
+        f"--add-data={version_json}{os.pathsep}.",
     ]
 
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--onefile",                 # Un solo ejecutable
-        "--windowed",                # Sin consola (quita si quieres ver logs)
+        "--console",                 # Con consola: es una herramienta de terminal
+        "--clean",
+        "--noconfirm",
         "--name", "inbox_radar",
         *add_data_args,
         str(main_py),

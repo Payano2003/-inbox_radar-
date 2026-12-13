@@ -1,0 +1,34 @@
+name: Comprobar compilación
+
+# Solo comprueba que el .exe compila. NO publica nada: las versiones se
+# compilan, firman y publican desde el PC del desarrollador con
+# publicar_version.ps1, para que la clave de firma nunca pase por GitHub.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout código
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependencias
+        run: |
+          pip install -r requirements.txt
+          pip install -r requirements_installer.txt
+
+      - name: Compilar ejecutable con PyInstaller
+        run: python build_installer.py
