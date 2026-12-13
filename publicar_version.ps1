@@ -19,12 +19,18 @@
 .EXAMPLE
     .\publicar_version.ps1 -Version 1.0.1 -SinPublicar
     Compila, firma y verifica en dist\ sin tocar git ni GitHub (para probar).
+
+.EXAMPLE
+    .\publicar_version.ps1 -Version 1.0.1 -SinGh
+    Todo igual pero sin GitHub CLI: hace commit, tag y push con git y te indica
+    cómo crear la Release en la web subiendo los dos archivos de dist\.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$Thumbprint = "FB86DCDAD8238F3A0D0C717B9D22B5174065BAFE",
     [string]$TimestampServer = "http://timestamp.digicert.com",
-    [switch]$SinPublicar
+    [switch]$SinPublicar,
+    [switch]$SinGh
 )
 
 $ErrorActionPreference = "Stop"
@@ -49,8 +55,11 @@ if (-not $SinPublicar) {
     if (git status --porcelain) { throw "Hay cambios sin commit. Haz commit o descártalos antes de publicar." }
     if ((git rev-parse --abbrev-ref HEAD) -ne "main") { throw "Publica desde la rama main." }
     if (git tag --list $Tag) { throw "El tag $Tag ya existe." }
-    gh auth status *> $null
-    if ($LASTEXITCODE -ne 0) { throw "GitHub CLI no está autenticado. Ejecuta: gh auth login" }
+    if (git ls-remote --tags origin "refs/tags/$Tag") { throw "El tag $Tag ya existe en GitHub." }
+    if (-not $SinGh) {
+        gh auth status *> $null
+        if ($LASTEXITCODE -ne 0) { throw "GitHub CLI no está autenticado. Ejecuta: gh auth login (o usa -SinGh)" }
+    }
 }
 
 $cert = Get-Item "Cert:\CurrentUser\My\$Thumbprint" -ErrorAction SilentlyContinue
@@ -110,6 +119,17 @@ Invoke-Paso "Commit y tag $Tag" {
     if ($LASTEXITCODE -eq 0) { git tag -a $Tag -m "Inbox Radar $Tag" }
 }
 Invoke-Paso "Subiendo main y $Tag" { git push origin main; if ($LASTEXITCODE -eq 0) { git push origin $Tag } }
+if ($SinGh) {
+    $repo = (git remote get-url origin) -replace '\.git$', ''
+    Write-Host "`nTag $Tag subido. Falta crear la Release en la web:" -ForegroundColor Yellow
+    Write-Host "  1. Abre $repo/releases/new?tag=$Tag"
+    Write-Host "  2. Titulo: Inbox Radar $Tag  (pulsa 'Generate release notes' si quieres)"
+    Write-Host "  3. Arrastra estos dos archivos a la zona de adjuntos:"
+    Write-Host "       $Exe"
+    Write-Host "       $Sha"
+    Write-Host "  4. Deja marcado 'Set as the latest release' y pulsa 'Publish release'."
+    return
+}
 Invoke-Paso "Creando la Release en GitHub" {
     gh release create $Tag $Exe $Sha --title "Inbox Radar $Tag" --generate-notes --verify-tag
 }
