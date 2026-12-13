@@ -43,6 +43,7 @@ COLOR_ESTADO = {  # (tema claro, tema oscuro)
 }
 TEXTO_ESTADO = {"Confirmado": "● Encontrado", "Disponible": "○ No encontrado", "Pendiente": "◌ Pendiente"}
 TEMAS = {"Oscuro": "dark", "Claro": "light", "Sistema": "system"}
+TODAS_PLATAFORMAS = "Todas las plataformas"
 
 
 # ====================================================================== hilo asyncio
@@ -481,11 +482,14 @@ class App(ctk.CTk):
         ctk.CTkOptionMenu(filtros, variable=self.var_f_estado, width=170,
                           values=["Todos los estados", "Encontrado", "No encontrado", "Pendiente"],
                           command=lambda v: self._filtrar()).pack(side="left", padx=8)
-        self.var_f_plat = tk.StringVar(value="Todas las plataformas")
+        self.var_f_plat = tk.StringVar(value=TODAS_PLATAFORMAS)
         self.menu_f_plat = ctk.CTkOptionMenu(
             filtros, variable=self.var_f_plat, width=190, command=lambda v: self._filtrar(),
-            values=["Todas las plataformas"] + [x.nombre for x in self.plataformas])
+            values=[TODAS_PLATAFORMAS] + [x.nombre for x in self.plataformas])
         self.menu_f_plat.pack(side="left")
+        self.var_vinculados = tk.BooleanVar(value=False)
+        ctk.CTkSwitch(filtros, text="Solo vinculados", variable=self.var_vinculados,
+                      font=fuente(12), command=self._filtrar).pack(side="left", padx=12)
 
         t = tarjeta(p)
         t.pack(fill="both", expand=True)
@@ -513,14 +517,25 @@ class App(ctk.CTk):
 
     def recargar_resultados(self):
         self.filas_hist = analizador.historial(self.db, self.plataformas)
+        # El desplegable lista las plataformas que realmente tienen resultados
+        # (incluidas las desactivadas), más las activas aunque aún no tengan.
+        nombres = [x.nombre for x in self.plataformas]
+        for f in self.filas_hist:
+            if f["plataforma"] not in nombres:
+                nombres.append(f["plataforma"])
+        self.menu_f_plat.configure(values=[TODAS_PLATAFORMAS] + nombres)
+        if self.var_f_plat.get() not in [TODAS_PLATAFORMAS] + nombres:
+            self.var_f_plat.set(TODAS_PLATAFORMAS)
         self._filtrar()
 
     def _filtrar(self):
         texto = self.ent_buscar.get().strip().lower()
         estado = {"Encontrado": "Confirmado", "No encontrado": "Disponible",
                   "Pendiente": "Pendiente"}.get(self.var_f_estado.get())
+        if self.var_vinculados.get():   # "vinculado" = tiene cuenta en esa plataforma
+            estado = "Confirmado"
         plat = self.var_f_plat.get()
-        plat = None if plat.startswith("Todas") else plat
+        plat = None if plat == TODAS_PLATAFORMAS else plat
         self.filas_filtradas = [
             f for f in self.filas_hist
             if (not estado or f["estado"] == estado) and (not plat or f["plataforma"] == plat)
@@ -531,9 +546,15 @@ class App(ctk.CTk):
                 f["fecha_analisis"], f["email"], f["plataforma"],
                 TEXTO_ESTADO.get(f["estado"], f["estado"]), f["detalle"]))
         correos = len({f["email"] for f in self.filas_filtradas})
-        encontrados = sum(f["estado"] == "Confirmado" for f in self.filas_filtradas)
-        self.lbl_hist.configure(text=f"{len(self.filas_filtradas)} resultados de {correos} correos  ·  "
-                                     f"{encontrados} encontrados")
+        nombre_plat = self.var_f_plat.get()
+        if self.var_vinculados.get() and nombre_plat != TODAS_PLATAFORMAS:
+            self.lbl_hist.configure(
+                text=f"{correos} correo{'s' if correos != 1 else ''} vinculado"
+                     f"{'s' if correos != 1 else ''} a {nombre_plat}")
+        else:
+            encontrados = sum(f["estado"] == "Confirmado" for f in self.filas_filtradas)
+            self.lbl_hist.configure(text=f"{len(self.filas_filtradas)} resultados de {correos} correos  ·  "
+                                         f"{encontrados} encontrados")
 
     # ------------------------------------------------------------------ Ajustes
     def _pagina_ajustes(self):

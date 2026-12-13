@@ -188,9 +188,11 @@ def filas_de_correos(db: DatabaseManager, correos: Sequence[str],
 
 
 def historial(db: DatabaseManager, plataformas: Sequence[BasePlatform]) -> List[Dict]:
-    """Todo el historial de las plataformas actuales, lo más reciente primero."""
-    nombres = {p.nombre for p in plataformas}
-    return _a_filas([r for r in db.obtener_historial() if r[1] in nombres], plataformas)
+    """
+    Todo el historial, lo más reciente primero. Incluye plataformas
+    desactivadas que tengan resultados guardados de análisis anteriores.
+    """
+    return _a_filas(db.obtener_historial(), plataformas)
 
 
 def exportar_csv(ruta, filas: Sequence[Dict]):
